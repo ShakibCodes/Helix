@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Helix - test your LLM API</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Fira+Code:wght@400;500&display=swap');
+
+        :root {
+            --bg-dark: #0b0d11;
+            --bg-panel: #161a22;
+            --accent: #3b82f6;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg-dark);
+            color: #e2e8f0;
+            display: flex;
+            flex-direction: column;
+            min-height: 100vh;
+        }
+
+        /* Message Bubbles */
+        .message-bubble {
+            max-width: 85%;
+            padding: 1rem 1.25rem;
+            border-radius: 1.25rem;
+            line-height: 1.6;
+            transition: all 0.2s ease;
+            animation: fadeIn 0.3s ease-out;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .ai-message {
+            background: var(--bg-panel);
+            border-bottom-left-radius: 0.25rem;
+            border: 1px solid rgba(255,255,255,0.05);
+        }
+
+        .user-message {
+            background: var(--accent);
+            color: white;
+            border-bottom-right-radius: 0.25rem;
+        }
+
+        /* Markdown Styling */
+        .prose pre {
+            background: #000 !important;
+            padding: 1rem;
+            border-radius: 0.75rem;
+            margin: 0.75rem 0;
+            overflow-x: auto;
+            border: 1px solid #2d3748;
+        }
+        .prose code {
+            font-family: 'Fira Code', monospace;
+            font-size: 0.9em;
+            color: #f87171;
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 10px; }
+        
+        .glass-header {
+            background: rgba(11, 13, 17, 0.8);
+            backdrop-filter: blur(12px);
+            border-bottom: 1px solid rgba(255,255,255,0.08);
+        }
+
+        .glass-footer {
+            background: linear-gradient(to top, var(--bg-dark) 80%, transparent);
+            backdrop-filter: blur(8px);
+        }
+
+        /* Animations */
+        .modal-animate-in {
+            animation: modalIn 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        @keyframes modalIn {
+            from { opacity: 0; transform: scale(0.9) translateY(20px); }
+            to { opacity: 1; transform: scale(1) translateY(0); }
+        }
+
+        .alert-animate {
+            animation: alertBounce 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        @keyframes alertBounce {
+            0% { transform: translateY(100%) scale(0.5); opacity: 0; }
+            100% { transform: translateY(0) scale(1); opacity: 1; }
+        }
+
+        .btn-interact {
+            transition: transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        .btn-interact:active {
+            transform: scale(0.9);
+        }
+
+        .loading-dot {
+            animation: pulse 1.5s infinite ease-in-out;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 0.2; transform: scale(0.8); }
+            50% { opacity: 1; transform: scale(1); }
+        }
+
+        .settings-input {
+            @apply w-full bg-slate-800 border border-slate-700 rounded-xl p-3 text-sm text-slate-200 focus:ring-2 focus:ring-blue-500 outline-none transition-all;
+        }
+    </style>
+</head>
+<body class="overflow-x-hidden">
+
+    <!-- Header -->
+    <header class="sticky top-0 z-50 glass-header px-4 py-3 flex justify-between items-center">
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 bg-gradient-to-tr from-blue-600 to-indigo-600 rounded-xl flex items-center justify-center shadow-lg">
+                <i class="fas fa-microchip text-white text-lg"></i>
+            </div>
+            <div>
+                <h1 class="text-sm font-bold tracking-tight text-white leading-none">Helix</h1>
+                <p id="status-badge" class="text-[10px] text-slate-500 uppercase font-medium mt-1 tracking-widest flex items-center gap-1">
+                    <span class="w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse"></span> Ready
+                </p>
+            </div>
+        </div>
+        
+        <div class="flex items-center gap-2">
+            <button id="clear-btn" class="p-2 text-slate-400 hover:text-red-400 transition-all btn-interact" title="Clear History">
+                <i class="fas fa-eraser"></i>
+            </button>
+            <button id="settings-btn" class="bg-white/5 hover:bg-white/10 px-4 py-2 rounded-xl border border-white/10 text-sm font-medium transition-all btn-interact flex items-center gap-2">
+                <i class="fas fa-sliders text-slate-400"></i> Settings
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main id="chat-viewport" class="flex-grow flex flex-col items-center p-4 md:p-8">
+        <div id="messages-container" class="w-full max-w-3xl space-y-6 mb-40">
+            <!-- Messages load here -->
+        </div>
+    </main>
+
+    <!-- Floating Input Area -->
+    <div class="fixed bottom-0 left-0 right-0 z-40 glass-footer pb-8 pt-12 px-4 md:px-8 pointer-events-none">
+        <div class="max-w-3xl mx-auto w-full pointer-events-auto">
+            
+            <div id="stop-btn-wrapper" class="hidden flex justify-center mb-4">
+                <button id="abort-btn" class="bg-red-500/20 hover:bg-red-500/30 text-red-400 border border-red-500/30 px-6 py-2 rounded-full text-xs font-bold uppercase tracking-widest flex items-center gap-2 transition-all backdrop-blur-xl shadow-lg btn-interact">
+                    <i class="fas fa-stop"></i> Stop Generation
+                </button>
+            </div>
+
+            <div class="bg-slate-900/90 border border-white/10 rounded-3xl p-2 shadow-2xl relative overflow-hidden group">
+                <div class="absolute inset-0 bg-gradient-to-tr from-blue-500/5 to-transparent pointer-events-none"></div>
+                
+                <div class="flex items-end gap-2 p-1 relative z-10">
+                    <textarea 
+                        id="user-input" 
+                        placeholder="Type your prompt..." 
+                        rows="1"
+                        class="w-full bg-transparent border-none focus:ring-0 p-3 text-slate-200 resize-none max-h-60 text-sm md:text-base leading-relaxed"
+                    ></textarea>
+                    
+                    <button id="send-btn" class="w-12 h-12 bg-blue-600 hover:bg-blue-500 text-white rounded-2xl flex items-center justify-center transition-all disabled:opacity-30 disabled:grayscale shadow-lg shadow-blue-900/40 shrink-0 btn-interact">
+                        <i class="fas fa-paper-plane"></i>
+                    </button>
+                </div>
+            </div>
+            <p class="text-center text-[10px] text-slate-600 mt-4 uppercase tracking-widest font-bold">Privacy: Data stored in local session only</p>
+        </div>
+    </div>
+
+    <!-- Custom Glassmorphism Alert -->
+    <div id="custom-alert" class="fixed inset-0 z-[200] hidden items-center justify-center p-6 bg-black/40 backdrop-blur-md">
+        <div class="bg-slate-900/80 border border-white/20 p-8 rounded-[2rem] max-w-sm w-full shadow-2xl alert-animate">
+            <div class="w-16 h-16 bg-red-500/20 text-red-500 rounded-3xl flex items-center justify-center mx-auto mb-6 text-2xl">
+                <i class="fas fa-trash-alt"></i>
+            </div>
+            <h3 class="text-xl font-bold text-white text-center mb-2">Clear History?</h3>
+            <p class="text-slate-400 text-center text-sm mb-8">This action is permanent. All your current session messages will be erased.</p>
+            <div class="flex gap-3">
+                <button id="alert-cancel" class="flex-1 bg-white/5 hover:bg-white/10 text-white font-semibold py-3 rounded-2xl transition-all btn-interact">Cancel</button>
+                <button id="alert-confirm" class="flex-1 bg-red-600 hover:bg-red-500 text-white font-semibold py-3 rounded-2xl transition-all shadow-lg shadow-red-900/40 btn-interact">Clear All</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="modal-overlay" class="fixed inset-0 bg-black/80 backdrop-blur-md z-[100] hidden items-center justify-center p-4">
+        <div class="bg-slate-900 border border-white/10 w-full max-w-lg rounded-[2.5rem] shadow-2xl overflow-hidden flex flex-col max-h-[90vh] modal-animate-in">
+            <div class="p-8 border-b border-white/5 flex justify-between items-center">
+                <h2 class="text-xl font-bold text-white flex items-center gap-3">
+                    <i class="fas fa-cog text-blue-500"></i> Configuration
+                </h2>
+                <button id="close-modal" class="text-slate-500 hover:text-white transition-colors p-2"><i class="fas fa-times text-xl"></i></button>
+            </div>
+            
+            <div class="p-8 space-y-6 overflow-y-auto">
+                <section>
+                    <label class="block text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-3">Endpoint URL</label>
+                    <input type="text" id="cfg-url" class="settings-input" placeholder="OpenAI compatible URL">
+                </section>
+
+                <section>
+                    <label class="block text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-3">API Key</label>
+                    <div class="relative">
+                        <input type="password" id="cfg-key" class="settings-input pr-12" placeholder="sk-...">
+                        <button id="toggle-key" class="absolute right-4 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300">
+                            <i class="fas fa-eye"></i>
+                        </button>
+                    </div>
+                </section>
+
+                <section>
+                    <label class="block text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-3">Model ID</label>
+                    <input type="text" id="cfg-model" class="settings-input" placeholder="e.g. gpt-4o, llama-3...">
+                </section>
+
+                <section>
+                    <label class="block text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-3">System Instructions</label>
+                    <textarea id="cfg-system" rows="3" class="settings-input resize-none" placeholder="You are a helpful assistant..."></textarea>
+                </section>
+            </div>
+
+            <div class="p-8 bg-slate-950/50 border-t border-white/5">
+                <button id="save-cfg" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-4 rounded-2xl transition-all shadow-lg shadow-blue-900/40 btn-interact">
+                    Save Changes
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const STORAGE_KEY_CFG = 'llm_pro_config_v1';
+        const STORAGE_KEY_HIST = 'llm_pro_history_v1';
+
+        const DEFAULT_CFG = {
+            url: 'https://api.groq.com/openai/v1/chat/completions',
+            key: '',
+            model: 'llama-3.3-70b-versatile',
+            system: 'You are a professional AI assistant. Use markdown for responses.'
+        };
+
+        let appState = {
+            config: { ...DEFAULT_CFG },
+            history: [],
+            isGenerating: false,
+            abortController: null
+        };
+
+        const el = {
+            messages: document.getElementById('messages-container'),
+            input: document.getElementById('user-input'),
+            sendBtn: document.getElementById('send-btn'),
+            abortBtn: document.getElementById('abort-btn'),
+            stopWrapper: document.getElementById('stop-btn-wrapper'),
+            settingsBtn: document.getElementById('settings-btn'),
+            clearBtn: document.getElementById('clear-btn'),
+            modal: document.getElementById('modal-overlay'),
+            closeModal: document.getElementById('close-modal'),
+            saveCfg: document.getElementById('save-cfg'),
+            toggleKey: document.getElementById('toggle-key'),
+            status: document.getElementById('status-badge'),
+            alert: document.getElementById('custom-alert'),
+            alertCancel: document.getElementById('alert-cancel'),
+            alertConfirm: document.getElementById('alert-confirm')
+        };
+
+        const configEl = {
+            url: document.getElementById('cfg-url'),
+            key: document.getElementById('cfg-key'),
+            model: document.getElementById('cfg-model'),
+            system: document.getElementById('cfg-system')
+        };
+
+        function init() {
+            try {
+                const savedCfg = localStorage.getItem(STORAGE_KEY_CFG);
+                if (savedCfg) appState.config = { ...DEFAULT_CFG, ...JSON.parse(savedCfg) };
+                
+                const savedHist = localStorage.getItem(STORAGE_KEY_HIST);
+                if (savedHist) appState.history = JSON.parse(savedHist);
+            } catch (e) { console.error("Storage error:", e); }
+
+            renderHistory();
+            setupAutoResize();
+            bindEvents();
+        }
+
+        function bindEvents() {
+            el.sendBtn.onclick = handleSubmission;
+            el.input.onkeydown = (e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    handleSubmission();
+                }
+            };
+
+            // Modal Controls
+            el.settingsBtn.onclick = () => {
+                configEl.url.value = appState.config.url;
+                configEl.key.value = appState.config.key;
+                configEl.model.value = appState.config.model;
+                configEl.system.value = appState.config.system;
+                el.modal.classList.replace('hidden', 'flex');
+            };
+
+            el.closeModal.onclick = () => el.modal.classList.replace('flex', 'hidden');
+            
+            el.saveCfg.onclick = () => {
+                appState.config = {
+                    url: configEl.url.value.trim(),
+                    key: configEl.key.value.trim(),
+                    model: configEl.model.value.trim(),
+                    system: configEl.system.value.trim() || DEFAULT_CFG.system
+                };
+                localStorage.setItem(STORAGE_KEY_CFG, JSON.stringify(appState.config));
+                el.modal.classList.replace('flex', 'hidden');
+            };
+
+            // Custom Alert Controls
+            el.clearBtn.onclick = () => {
+                el.alert.classList.replace('hidden', 'flex');
+            };
+
+            el.alertCancel.onclick = () => {
+                el.alert.classList.replace('flex', 'hidden');
+            };
+
+            el.alertConfirm.onclick = () => {
+                appState.history = [];
+                localStorage.removeItem(STORAGE_KEY_HIST);
+                renderHistory();
+                el.alert.classList.replace('flex', 'hidden');
+            };
+
+            el.toggleKey.onclick = () => {
+                const type = configEl.key.type === 'password' ? 'text' : 'password';
+                configEl.key.type = type;
+                el.toggleKey.innerHTML = `<i class="fas fa-eye${type === 'password' ? '' : '-slash'}"></i>`;
+            };
+
+            el.abortBtn.onclick = () => {
+                if (appState.abortController) appState.abortController.abort();
+            };
+        }
+
+        async function handleSubmission() {
+            const prompt = el.input.value.trim();
+            if (!prompt || appState.isGenerating) return;
+
+            if (!appState.config.key) {
+                alert("Please configure your API Key in settings first.");
+                el.settingsBtn.click();
+                return;
+            }
+
+            el.input.value = '';
+            el.input.style.height = 'auto';
+            setGenerating(true);
+
+            const userMsg = { role: 'user', content: prompt };
+            appState.history.push(userMsg);
+            
+            // Check if this is the first message to clear the "No messages" view
+            if (appState.history.length === 1) {
+                el.messages.innerHTML = '';
+            }
+            
+            appendMessage(userMsg);
+            const aiMsgContainer = createMessagePlaceholder('assistant');
+            let fullAiContent = "";
+
+            try {
+                appState.abortController = new AbortController();
+                const response = await fetch(appState.config.url, {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': `Bearer ${appState.config.key}`,
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        model: appState.config.model,
+                        messages: [
+                            { role: 'system', content: appState.config.system },
+                            ...appState.history.slice(-10)
+                        ],
+                        stream: true
+                    }),
+                    signal: appState.abortController.signal
+                });
+
+                if (!response.ok) throw new Error(`API Error: ${response.status}`);
+
+                const reader = response.body.getReader();
+                const decoder = new TextDecoder();
+                
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    const chunk = decoder.decode(value);
+                    const lines = chunk.split('\n').filter(l => l.trim() !== '');
+
+                    for (const line of lines) {
+                        const message = line.replace(/^data: /, '');
+                        if (message === '[DONE]') break;
+                        try {
+                            const parsed = JSON.parse(message);
+                            fullAiContent += parsed.choices[0].delta?.content || "";
+                            updateAiBubble(aiMsgContainer, fullAiContent);
+                        } catch (e) {}
+                    }
+                }
+                appState.history.push({ role: 'assistant', content: fullAiContent });
+                saveHistory();
+            } catch (err) {
+                const errorMsg = err.name === 'AbortController' ? "Generation Stopped." : `Error: ${err.message}`;
+                updateAiBubble(aiMsgContainer, errorMsg);
+            } finally {
+                setGenerating(false);
+            }
+        }
+
+        function renderHistory() {
+            el.messages.innerHTML = '';
+            if (appState.history.length === 0) {
+                el.messages.innerHTML = `
+                    <div id="empty-state" class="flex flex-col items-center justify-center py-32 text-center opacity-40">
+                        <div class="w-20 h-20 bg-white/5 rounded-full flex items-center justify-center mb-6">
+                            <i class="fas fa-comment-dots text-4xl"></i>
+                        </div>
+                        <p class="font-medium text-lg">No messages yet.</p>
+                        <p class="text-sm mt-1">Configure your API and start testing.</p>
+                    </div>
+                `;
+                return;
+            }
+            appState.history.forEach(appendMessage);
+            smartScroll();
+        }
+
+        function appendMessage(msg) {
+            const wrapper = document.createElement('div');
+            wrapper.className = `flex w-full ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`;
+            
+            const bubble = document.createElement('div');
+            bubble.className = `message-bubble prose prose-invert ${msg.role === 'user' ? 'user-message' : 'ai-message'}`;
+            
+            if (msg.role === 'user') {
+                bubble.textContent = msg.content;
+            } else {
+                bubble.innerHTML = marked.parse(msg.content);
+            }
+
+            wrapper.appendChild(bubble);
+            el.messages.appendChild(wrapper);
+            smartScroll();
+        }
+
+        function createMessagePlaceholder(role) {
+            const wrapper = document.createElement('div');
+            wrapper.className = `flex w-full justify-start`;
+            const bubble = document.createElement('div');
+            bubble.className = `message-bubble prose prose-invert ai-message`;
+            bubble.innerHTML = `<div class="flex gap-1 py-1"><span class="loading-dot w-2 h-2 bg-blue-500 rounded-full"></span><span class="loading-dot w-2 h-2 bg-blue-500 rounded-full" style="animation-delay: 0.2s"></span><span class="loading-dot w-2 h-2 bg-blue-500 rounded-full" style="animation-delay: 0.4s"></span></div>`;
+            wrapper.appendChild(bubble);
+            el.messages.appendChild(wrapper);
+            smartScroll();
+            return bubble;
+        }
+
+        function updateAiBubble(bubble, content) {
+            bubble.innerHTML = marked.parse(content);
+            smartScroll();
+        }
+
+        function smartScroll() {
+            const height = document.documentElement.scrollHeight;
+            window.scrollTo({ top: height, behavior: 'smooth' });
+        }
+
+        function setGenerating(val) {
+            appState.isGenerating = val;
+            el.sendBtn.disabled = val;
+            el.stopWrapper.classList.toggle('hidden', !val);
+            el.status.innerHTML = val 
+                ? `<span class="w-1.5 h-1.5 bg-blue-500 rounded-full animate-ping"></span> Thinking...`
+                : `<span class="w-1.5 h-1.5 bg-green-500 rounded-full"></span> Ready`;
+        }
+
+        function setupAutoResize() {
+            el.input.addEventListener('input', function() {
+                this.style.height = 'auto';
+                this.style.height = (this.scrollHeight) + 'px';
+            });
+        }
+
+        function saveHistory() {
+            localStorage.setItem(STORAGE_KEY_HIST, JSON.stringify(appState.history));
+        }
+
+        init();
+    </script>
+</body>
+</html>
